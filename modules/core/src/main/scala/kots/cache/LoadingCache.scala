@@ -1,11 +1,11 @@
 package kots.cache
 
 import cats.data.OptionT
-import cats.effect.kernel.{Concurrent, Deferred, Ref}
+import cats.effect.kernel.{Concurrent, Deferred}
 import cats.effect.syntax.all._
 import cats.syntax.all._
 
-import java.util.concurrent.CancellationException
+import scala.util.control.NoStackTrace
 
 /** Cache that loads absent values, collapsing concurrent loads per key. */
 trait LoadingCache[F[_], K, V] extends Cache[F, K, V] {
@@ -15,6 +15,8 @@ trait LoadingCache[F[_], K, V] extends Cache[F, K, V] {
 object LoadingCache {
 
   private type Flight[F[_], V] = Deferred[F, Either[Throwable, V]]
+
+  private case object Abandoned extends Throwable with NoStackTrace
 
   /** Wraps a cache so concurrent loads of one key run the loader once. */
   def singleFlight[F[_], K, V](
@@ -27,24 +29,27 @@ object LoadingCache {
             F.deferred[Either[Throwable, V]].flatMap { d =>
               flights.modify { m =>
                 m.get(key) match {
-                  case Some(inFlight) => (m, inFlight.get.rethrow)
+                  case Some(inFlight) => (m, follow(key, load, inFlight))
                   case None           => (m.updated(key, d), lead(key, load, d))
                 }
               }.flatten
             }
           }
 
+        private def follow(key: K, load: F[V], inFlight: Flight[F, V]): F[V] =
+          inFlight.get.flatMap {
+            case Left(Abandoned) => getOrLoad(key)(load)
+            case other           => F.fromEither(other)
+          }
+
         private def lead(key: K, load: F[V], d: Flight[F, V]): F[V] =
           F.uncancelable { poll =>
-            poll(load)
-              .flatMap(value => underlying.put(key, value).as(value))
+            poll(OptionT(underlying.get(key)).getOrElseF(load.flatTap(underlying.put(key, _))))
               .attempt
               .flatTap(d.complete)
               .guarantee(flights.update(_ - key))
               .rethrow
-              .onCancel(
-                d.complete(Left(new CancellationException("load canceled"))).void,
-              )
+              .onCancel(d.complete(Left(Abandoned)).void)
           }
 
         def get(key: K): F[Option[V]] = underlying.get(key)

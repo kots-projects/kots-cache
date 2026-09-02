@@ -52,7 +52,7 @@ final class SingleFlightSuite extends CatsEffectSuite {
       .assertEquals(Some(5))
   }
 
-  test("a canceled leader releases followers and frees the flight") {
+  test("a canceled leader hands the flight to a follower") {
     loading.flatMap { case (c, _) =>
       for {
         gate <- IO.deferred[Unit]
@@ -64,10 +64,40 @@ final class SingleFlightSuite extends CatsEffectSuite {
         followed <- follower.joinWithNever
         retried <- c.getOrLoad("k")(IO.pure(9))
       } yield {
-        assert(followed.isLeft)
-        assertEquals(retried, 9)
+        assertEquals(followed, Right(7))
+        assertEquals(retried, 7)
       }
     }
+  }
+
+  test("a miss read before a finished flight does not run the loader again") {
+    (for {
+      store <- stub
+      reading <- IO.deferred[Unit]
+      gate <- IO.deferred[Unit]
+      first <- Ref.of[IO, Boolean](true)
+      lagging = new Cache[IO, String, Int] {
+        def get(key: String): IO[Option[Int]] =
+          store.get(key).flatMap { seen =>
+            first.getAndSet(false).flatMap { isFirst =>
+              if (isFirst) reading.complete(()) *> gate.get.as(seen)
+              else IO.pure(seen)
+            }
+          }
+        def put(key: String, value: Int): IO[Unit] = store.put(key, value)
+        def modify[A](key: String)(f: Option[Int] => (Option[Int], A)): IO[A] = store.modify(key)(f)
+        def remove(key: String): IO[Unit] = store.remove(key)
+        def clear: IO[Unit] = store.clear
+      }
+      c <- LoadingCache.singleFlight(lagging)
+      calls <- Ref.of[IO, Int](0)
+      stale <- c.getOrLoad("k")(calls.update(_ + 1).as(1)).start
+      _ <- reading.get
+      _ <- c.getOrLoad("k")(calls.update(_ + 1).as(1))
+      _ <- gate.complete(())
+      _ <- stale.joinWithNever
+      n <- calls.get
+    } yield assertEquals(n, 1))
   }
 
   test("the loading cache delegates the base algebra") {
