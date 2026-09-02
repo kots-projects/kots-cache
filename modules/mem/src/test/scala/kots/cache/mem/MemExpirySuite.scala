@@ -69,4 +69,17 @@ final class MemExpirySuite extends CatsEffectSuite {
         .flatMap(c => c.put("a", 1) *> IO.sleep(365.days) *> c.get("a"))
     }.assertEquals(Some(1))
   }
+
+  test("dead entries never read again are swept as new keys arrive") {
+    TestControl.executeEmbed {
+      kots.cache.MetricsProbe.make.flatMap { probe =>
+        MemCache.expiring[IO, String, Int](Expiry.ttl(1.minute), probe).flatMap { c =>
+          (1 to 200).toList.traverse_(i => c.put(s"old$i", i)) *>
+            IO.sleep(2.minutes) *>
+            (1 to 200).toList.traverse_(i => c.put(s"new$i", i)) *>
+            probe.lifetimes.get
+        }
+      }
+    }.assertEquals(List.fill(200)(2.minutes))
+  }
 }
