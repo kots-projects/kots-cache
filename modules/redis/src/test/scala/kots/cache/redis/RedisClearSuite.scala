@@ -68,6 +68,12 @@ final class RedisClearSuite extends CatsEffectSuite {
       kept.get("k").assertEquals(Some(1))
   }
 
+  test("a namespace nested in another is refused") {
+    val outer = s"app-${UUID.randomUUID()}"
+    cacheIn(outer)
+    intercept[IllegalArgumentException](cacheIn(s"$outer:tenantB"))
+  }
+
   test("clear of an empty namespace leaves the others alone") {
     val cleared = cacheIn(s"empty-${UUID.randomUUID()}")
     val kept = cacheIn(s"keep-${UUID.randomUUID()}")

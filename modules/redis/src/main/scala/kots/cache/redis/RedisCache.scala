@@ -49,9 +49,13 @@ object RedisCache {
     retry: Retry = Retry.default,
   )(implicit F: MonadThrow[F]): Cache[F, K, V] =
     new Cache[F, K, V] {
-      private val scanArgs = KeyScanArgs(s"$namespace:*", ScanPage)
+      private val prefix: String = Namespace.parse(namespace).fold(
+        message => throw new IllegalArgumentException(message),
+        _.value,
+      )
+      private val scanArgs = KeyScanArgs(s"$prefix:*", ScanPage)
 
-      private def raw(key: K): String = s"$namespace:${keyCodec.encode(key)}"
+      private def raw(key: K): String = s"$prefix:${keyCodec.encode(key)}"
 
       private def parse(text: String): F[V] =
         valueCodec.decode(text).leftMap(CodecException.apply).liftTo[F]
