@@ -11,6 +11,10 @@ object MemCache {
 
   private final case class Entry[V](value: V, writeAt: FiniteDuration, touchAt: FiniteDuration)
 
+  private final case class Store[K, V](entries: Map[K, Entry[V]], sweepAt: Int)
+
+  private final val SweepFloor = 64
+
   private final case class Stamped[V](value: V, stamp: Long)
   private final case class Recency[K, V](entries: Map[K, Stamped[V]], tick: Long)
 
@@ -70,7 +74,7 @@ object MemCache {
     expiry: Expiry,
     metrics: CacheMetrics[F],
   ): F[Cache[F, K, V]] =
-    Ref.of[F, Map[K, Entry[V]]](Map.empty).map { ref =>
+    Ref.of[F, Store[K, V]](Store(Map.empty, SweepFloor)).map { ref =>
       def dead(e: Entry[V], now: FiniteDuration): Boolean =
         expiry.timeToLive.exists(ttl => now - e.writeAt >= ttl) ||
           expiry.timeToIdle.exists(tti => now - e.touchAt >= tti)
@@ -78,37 +82,50 @@ object MemCache {
       def died(age: Option[FiniteDuration]): F[Unit] =
         age.traverse_(metrics.entryLifetime)
 
+      def sweep(s: Store[K, V], now: FiniteDuration): (Store[K, V], List[FiniteDuration]) =
+        if (s.entries.size < s.sweepAt) (s, Nil)
+        else {
+          val (gone, kept) = s.entries.partition { case (_, e) => dead(e, now) }
+          (Store(kept, math.max(SweepFloor, kept.size * 2)), gone.values.map(now - _.writeAt).toList)
+        }
+
       new Cache[F, K, V] {
         def get(key: K): F[Option[V]] =
           Clock[F].monotonic.flatMap { now =>
-            ref.modify { m =>
-              m.get(key) match {
+            ref.modify { s =>
+              s.entries.get(key) match {
                 case Some(e) if dead(e, now) =>
-                  (m - key, (Option.empty[V], Some(now - e.writeAt)))
+                  (s.copy(entries = s.entries - key), (Option.empty[V], Some(now - e.writeAt)))
                 case Some(e) =>
-                  (m.updated(key, e.copy(touchAt = now)), (Some(e.value), None))
-                case None => (m, (None, None))
+                  (s.copy(entries = s.entries.updated(key, e.copy(touchAt = now))), (Some(e.value), None))
+                case None => (s, (None, None))
               }
             }.flatMap { case (value, age) => died(age).as(value) }
           }
 
         def put(key: K, value: V): F[Unit] =
-          Clock[F].monotonic.flatMap(now => ref.update(_.updated(key, Entry(value, now, now))))
+          Clock[F].monotonic.flatMap { now =>
+            ref.modify { s =>
+              sweep(s.copy(entries = s.entries.updated(key, Entry(value, now, now))), now)
+            }.flatMap(_.traverse_(metrics.entryLifetime))
+          }
 
         def modify[A](key: K)(f: Option[V] => (Option[V], A)): F[A] =
           Clock[F].monotonic.flatMap { now =>
-            ref.modify { m =>
-              val (live, age) = m.get(key) match {
+            ref.modify { s =>
+              val (live, age) = s.entries.get(key) match {
                 case Some(e) if dead(e, now) => (None, Some(now - e.writeAt))
                 case found                   => (found, None)
               }
               val (next, a) = f(live.map(_.value))
-              (next.fold(m - key)(v => m.updated(key, Entry(v, live.fold(now)(_.writeAt), now))), (a, age))
-            }.flatMap { case (a, age) => died(age).as(a) }
+              val updated = next.fold(s.entries - key)(v => s.entries.updated(key, Entry(v, live.fold(now)(_.writeAt), now)))
+              val (swept, gone) = sweep(s.copy(entries = updated), now)
+              (swept, (a, age.toList ++ gone))
+            }.flatMap { case (a, ages) => ages.traverse_(metrics.entryLifetime).as(a) }
           }
 
-        def remove(key: K): F[Unit] = ref.update(_ - key)
-        def clear: F[Unit] = ref.set(Map.empty)
+        def remove(key: K): F[Unit] = ref.update(s => s.copy(entries = s.entries - key))
+        def clear: F[Unit] = ref.update(_.copy(entries = Map.empty))
       }
     }
 
