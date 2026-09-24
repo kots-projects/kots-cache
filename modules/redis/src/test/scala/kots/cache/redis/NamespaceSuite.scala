@@ -17,4 +17,8 @@ final class NamespaceSuite extends munit.FunSuite {
   test("glob characters are rejected") {
     List("a*", "a?", "a[b]", "a\\b").foreach(n => assert(Namespace.parse(n).isLeft, n))
   }
+
+  test("the cache takes a parsed namespace, not a string") {
+    assert(compileErrors("""RedisCache.of[cats.effect.IO, String, Int](null, kots.cache.Codec.string, kots.cache.Codec.int, "app", None)""").nonEmpty)
+  }
 }

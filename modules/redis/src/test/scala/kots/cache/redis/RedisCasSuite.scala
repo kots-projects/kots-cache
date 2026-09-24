@@ -26,7 +26,7 @@ final class RedisCasSuite extends CatsEffectSuite {
       allocated._1,
       Codec.string,
       Codec.int,
-      namespace = ns,
+      namespace = Names.of(ns),
       timeToLive = None,
       retry = Retry.attempts(1),
     )
