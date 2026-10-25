@@ -27,6 +27,12 @@ for {
 `Metered.cache` and `Metered.loading` wrap any cache with the metrics port;
 `CacheInterop.mapK` views one through another effect.
 
+`MemCache.expiring` sweeps dead entries as writes grow the map;
+`MemCache.expiringSwept` sweeps them on a timer instead, until its resource
+ends, so keys never touched again still leave. `Cache` has a lawful
+`Invariant` in its values, and `kots.cache.syntax._` adds `getOrElse`,
+`getOrElseF` and `update`.
+
 == Providers
 
 [cols="1,1,1,1",options="header"]

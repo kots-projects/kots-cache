@@ -1,7 +1,8 @@
 package kots.cache.mem
 
 import cats.{Functor, Monad}
-import cats.effect.kernel.{Clock, Ref}
+import cats.effect.kernel.{Clock, Ref, Resource, Temporal}
+import cats.effect.syntax.all._
 import cats.syntax.all._
 import kots.cache.{Cache, CacheMetrics, Expiry}
 
@@ -74,6 +75,15 @@ object MemCache {
     expiry: Expiry,
     metrics: CacheMetrics[F],
   ): F[Cache[F, K, V]] =
+    built[F, K, V](expiry, metrics, inline = true).map(_._1)
+
+  /** An expiring cache swept every `every` instead of on writes, until release. */
+  def expiringSwept[F[_]: Temporal, K, V](expiry: Expiry, metrics: CacheMetrics[F], every: FiniteDuration): Resource[F, Cache[F, K, V]] =
+    Resource.eval(built[F, K, V](expiry, metrics, inline = false)).flatMap { case (cache, sweepAll) =>
+      (Temporal[F].sleep(every) *> sweepAll).foreverM[Unit].background.as(cache)
+    }
+
+  private def built[F[_]: Monad: Clock: Ref.Make, K, V](expiry: Expiry, metrics: CacheMetrics[F], inline: Boolean): F[(Cache[F, K, V], F[Unit])] =
     Ref.of[F, Store[K, V]](Store(Map.empty, SweepFloor)).map { ref =>
       def dead(e: Entry[V], now: FiniteDuration): Boolean =
         expiry.timeToLive.exists(ttl => now - e.writeAt >= ttl) ||
@@ -83,13 +93,13 @@ object MemCache {
         age.traverse_(metrics.entryLifetime)
 
       def sweep(s: Store[K, V], now: FiniteDuration): (Store[K, V], List[FiniteDuration]) =
-        if (s.entries.size < s.sweepAt) (s, Nil)
+        if (!inline || s.entries.size < s.sweepAt) (s, Nil)
         else {
           val (gone, kept) = s.entries.partition { case (_, e) => dead(e, now) }
           (Store(kept, math.max(SweepFloor, kept.size * 2)), gone.values.map(now - _.writeAt).toList)
         }
 
-      new Cache[F, K, V] {
+      val cache: Cache[F, K, V] = new Cache[F, K, V] {
         def get(key: K): F[Option[V]] =
           Clock[F].monotonic.flatMap { now =>
             ref.modify { s =>
@@ -127,6 +137,16 @@ object MemCache {
         def remove(key: K): F[Unit] = ref.update(s => s.copy(entries = s.entries - key))
         def clear: F[Unit] = ref.update(_.copy(entries = Map.empty))
       }
+
+      val sweepAll: F[Unit] =
+        Clock[F].monotonic.flatMap { now =>
+          ref.modify { s =>
+            val (gone, kept) = s.entries.partition { case (_, e) => dead(e, now) }
+            (s.copy(entries = kept), gone.values.map(now - _.writeAt).toList)
+          }.flatMap(_.traverse_(metrics.entryLifetime))
+        }
+
+      (cache, sweepAll)
     }
 
   /** Builds an in-memory cache over an atomically updated immutable map. */
