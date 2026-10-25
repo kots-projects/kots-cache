@@ -46,7 +46,7 @@ lazy val redis = project
   .in(file("modules/redis"))
   .settings(commonSettings)
   .settings(name := "kots-cache-redis")
-  .settings(libraryDependencies += redis4cats)
+  .settings(libraryDependencies ++= Seq(redis4cats, fs2Core))
   .dependsOn(core % "compile->compile;test->test")
 
 lazy val interop = project

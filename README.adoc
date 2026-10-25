@@ -32,6 +32,8 @@ for {
 ends, so keys never touched again still leave. `Cache` has a lawful
 `Invariant` in its values, and `kots.cache.syntax._` adds `getOrElse`,
 `getOrElseF` and `update`.
+`RedisCache.store` is the Redis cache that also streams the keys of its
+namespace (`keys`), page by page with the scan cursor, decoded.
 
 == Providers
 

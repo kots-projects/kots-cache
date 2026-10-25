@@ -21,6 +21,7 @@ object Dependencies {
   val prometheusHttpServer =
     "io.prometheus" % "prometheus-metrics-exporter-httpserver" % "1.8.0" % Test
   val redis4cats = "dev.profunktor" %% "redis4cats-effects" % "2.0.6"
+  val fs2Core = "co.fs2" %% "fs2-core" % "3.14.0"
   val zio = "dev.zio" %% "zio" % "2.1.26" % Test
   val zioInteropCats = "dev.zio" %% "zio-interop-cats" % "23.1.0.13" % Test
 

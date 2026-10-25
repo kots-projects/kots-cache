@@ -5,6 +5,7 @@ import cats.syntax.all._
 import dev.profunktor.redis4cats.RedisCommands
 import dev.profunktor.redis4cats.data.KeyScanCursor
 import dev.profunktor.redis4cats.effects.{KeyScanArgs, ScriptOutputType}
+import fs2.Stream
 import kots.cache.{Cache, Codec, CodecError, Retry}
 
 import scala.concurrent.duration.FiniteDuration
@@ -12,6 +13,13 @@ import scala.concurrent.duration.FiniteDuration
 /** Raised when a stored text form no longer parses as the typed value. */
 final case class CodecException(error: CodecError)
   extends RuntimeException(error.description)
+
+/** A Redis cache that also streams the keys of its namespace. */
+trait RedisStore[F[_], K, V] extends Cache[F, K, V] {
+
+  /** Every key under the namespace, a page at a time, decoded. */
+  def keys: Stream[F, K]
+}
 
 object RedisCache {
 
@@ -48,7 +56,18 @@ object RedisCache {
     timeToLive: Option[FiniteDuration],
     retry: Retry = Retry.default,
   )(implicit F: MonadThrow[F]): Cache[F, K, V] =
-    new Cache[F, K, V] {
+    store(commands, keyCodec, valueCodec, namespace, timeToLive, retry)
+
+  /** The same, also streaming the keys of its namespace. */
+  def store[F[_], K, V](
+    commands: RedisCommands[F, String, String],
+    keyCodec: Codec[K],
+    valueCodec: Codec[V],
+    namespace: Namespace,
+    timeToLive: Option[FiniteDuration],
+    retry: Retry = Retry.default,
+  )(implicit F: MonadThrow[F]): RedisStore[F, K, V] =
+    new RedisStore[F, K, V] {
       private val prefix: String = namespace.value
       private val scanArgs = KeyScanArgs(s"$prefix:*", ScanPage)
 
@@ -86,6 +105,16 @@ object RedisCache {
         } yield Option.when(won == 1L)(a)
 
       def remove(key: K): F[Unit] = commands.del(raw(key)).void
+
+      def keys: Stream[F, K] =
+        pages(commands.scan(scanArgs)).flatMap(Stream.emits(_)).evalMap { raw =>
+          keyCodec.decode(raw.stripPrefix(s"$prefix:")).leftMap(CodecException.apply).liftTo[F]
+        }
+
+      private def pages(page: F[KeyScanCursor[String]]): Stream[F, List[String]] =
+        Stream.eval(page).flatMap { cursor =>
+          Stream.emit(cursor.keys) ++ (if (cursor.isFinished) Stream.empty else pages(commands.scan(cursor, scanArgs)))
+        }
 
       def clear: F[Unit] =
         drop(commands.scan(scanArgs))
