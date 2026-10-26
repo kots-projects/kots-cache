@@ -1,11 +1,40 @@
 package kots.cache
 
-import cats.Invariant
+import cats.{Contravariant, Functor, Invariant}
+
+/** Writes a typed value as its text form. */
+trait Encoder[-A] {
+  def encode(value: A): String
+}
+
+/** Reads a typed value from its text form; reading is a parse. */
+trait Decoder[+A] {
+  def decode(text: String): Either[CodecError, A]
+}
 
 /** Codec between a typed value and its text form; decoding is a parse. */
-trait Codec[A] {
-  def encode(value: A): String
-  def decode(text: String): Either[CodecError, A]
+trait Codec[A] extends Encoder[A] with Decoder[A]
+
+object Encoder {
+
+  implicit val contravariant: Contravariant[Encoder] =
+    new Contravariant[Encoder] {
+      def contramap[A, B](fa: Encoder[A])(f: B => A): Encoder[B] =
+        new Encoder[B] {
+          def encode(value: B): String = fa.encode(f(value))
+        }
+    }
+}
+
+object Decoder {
+
+  implicit val functor: Functor[Decoder] =
+    new Functor[Decoder] {
+      def map[A, B](fa: Decoder[A])(f: A => B): Decoder[B] =
+        new Decoder[B] {
+          def decode(text: String): Either[CodecError, B] = fa.decode(text).map(f)
+        }
+    }
 }
 
 /** Decode failure; the description never carries input contents. */
