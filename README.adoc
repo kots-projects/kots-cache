@@ -34,6 +34,13 @@ ends, so keys never touched again still leave. `Cache` has a lawful
 `getOrElseF` and `update`.
 `RedisCache.store` is the Redis cache that also streams the keys of its
 namespace (`keys`), page by page with the scan cursor, decoded.
+A `modify` that writes restarts the entry's time-to-live on every adapter
+that takes one.
+
+`Cardinality[F, K, M]` counts distinct members per key: `add` a non-empty
+list, `estimate` the count; an add restarts the key's time-to-live.
+`MemCardinality.of` is exact; `RedisCardinality.of` uses HyperLogLog, about
+0.81% standard error, with the add and the expiry in one script.
 
 == Providers
 
