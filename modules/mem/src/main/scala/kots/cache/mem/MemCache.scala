@@ -128,7 +128,7 @@ object MemCache {
                 case found                   => (found, None)
               }
               val (next, a) = f(live.map(_.value))
-              val updated = next.fold(s.entries - key)(v => s.entries.updated(key, Entry(v, live.fold(now)(_.writeAt), now)))
+              val updated = next.fold(s.entries - key)(v => s.entries.updated(key, Entry(v, now, now)))
               val (swept, gone) = sweep(s.copy(entries = updated), now)
               (swept, (a, age.toList ++ gone))
             }.flatMap { case (a, ages) => ages.traverse_(metrics.entryLifetime).as(a) }
