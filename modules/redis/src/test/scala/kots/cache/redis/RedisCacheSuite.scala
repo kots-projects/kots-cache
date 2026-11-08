@@ -22,7 +22,7 @@ final class RedisCacheSuite extends CacheContract {
         allocated._1,
         Codec.string,
         Codec.int,
-        namespace = s"contract-${java.util.UUID.randomUUID()}",
+        namespace = Names.of(s"contract-${java.util.UUID.randomUUID()}"),
         timeToLive = None,
       )
     }

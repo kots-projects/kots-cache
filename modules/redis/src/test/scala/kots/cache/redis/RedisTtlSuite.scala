@@ -25,7 +25,7 @@ final class RedisTtlSuite extends CatsEffectSuite {
       allocated._1,
       Codec.string,
       Codec.int,
-      namespace = ns,
+      namespace = Names.of(ns),
       timeToLive = Some(30.seconds),
     )
 
@@ -43,7 +43,7 @@ final class RedisTtlSuite extends CatsEffectSuite {
       allocated._1,
       Codec.string,
       Codec.int,
-      namespace = ns,
+      namespace = Names.of(ns),
       timeToLive = Some(200.millis),
     )
     c.put("a", 1) *> IO.sleep(400.millis) *> c.get("a").assertEquals(None)

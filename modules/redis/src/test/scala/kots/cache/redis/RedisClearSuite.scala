@@ -25,7 +25,7 @@ final class RedisClearSuite extends CatsEffectSuite {
       allocated._1,
       Codec.string,
       Codec.int,
-      namespace = ns,
+      namespace = Names.of(ns),
       timeToLive = None,
     )
 
@@ -70,8 +70,8 @@ final class RedisClearSuite extends CatsEffectSuite {
 
   test("a namespace nested in another is refused") {
     val outer = s"app-${UUID.randomUUID()}"
-    cacheIn(outer)
-    intercept[IllegalArgumentException](cacheIn(s"$outer:tenantB"))
+    assert(Namespace.parse(outer).isRight)
+    assert(Namespace.parse(s"$outer:tenantB").isLeft)
   }
 
   test("clear of an empty namespace leaves the others alone") {

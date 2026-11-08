@@ -44,15 +44,12 @@ object RedisCache {
     commands: RedisCommands[F, String, String],
     keyCodec: Codec[K],
     valueCodec: Codec[V],
-    namespace: String,
+    namespace: Namespace,
     timeToLive: Option[FiniteDuration],
     retry: Retry = Retry.default,
   )(implicit F: MonadThrow[F]): Cache[F, K, V] =
     new Cache[F, K, V] {
-      private val prefix: String = Namespace.parse(namespace).fold(
-        message => throw new IllegalArgumentException(message),
-        _.value,
-      )
+      private val prefix: String = namespace.value
       private val scanArgs = KeyScanArgs(s"$prefix:*", ScanPage)
 
       private def raw(key: K): String = s"$prefix:${keyCodec.encode(key)}"
