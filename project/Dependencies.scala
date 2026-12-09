@@ -7,6 +7,7 @@ object Dependencies {
   val munitCatsEffect = "org.typelevel" %% "munit-cats-effect" % "2.1.0" % Test
   val catsLaws = "org.typelevel" %% "cats-laws" % "2.13.0" % Test
   val disciplineMunit = "org.typelevel" %% "discipline-munit" % "2.0.0" % Test
+  val munitScalacheck = "org.scalameta" %% "munit-scalacheck" % "1.1.0" % Test
   val catsEffectTestkit = "org.typelevel" %% "cats-effect-testkit" % "3.7.1" % Test
   val jcacheApi = "javax.cache" % "cache-api" % "1.1.1"
   val caffeineJcache = "com.github.ben-manes.caffeine" % "jcache" % "3.1.8" % Test
