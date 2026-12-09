@@ -25,7 +25,7 @@ lazy val root = (project in file("."))
 lazy val core = project
   .in(file("modules/core"))
   .settings(commonSettings)
-  .settings(name := "kots-cache-core")
+  .settings(name := "kots-cache-core", libraryDependencies ++= Seq(catsLaws, disciplineMunit))
 
 lazy val mem = project
   .in(file("modules/mem"))
