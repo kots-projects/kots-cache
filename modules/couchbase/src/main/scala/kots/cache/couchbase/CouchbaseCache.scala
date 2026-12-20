@@ -35,7 +35,7 @@ object CouchbaseCache {
     bucketName: String,
     keyCodec: Codec[K],
     valueCodec: Codec[V],
-    namespace: String,
+    namespace: Namespace,
     timeToLive: Option[FiniteDuration],
     retry: Retry = Retry.default,
   )(implicit F: Sync[F]): Cache[F, K, V] =
@@ -43,7 +43,7 @@ object CouchbaseCache {
       private val raw = RawStringTranscoder.INSTANCE
       private val ttl = timeToLive.map(d => java.time.Duration.ofMillis(d.toMillis))
 
-      private def id(key: K): String = s"$namespace:${keyCodec.encode(key)}"
+      private def id(key: K): String = s"${namespace.value}:${keyCodec.encode(key)}"
 
       private def parse(text: String): F[V] =
         valueCodec.decode(text).leftMap(CouchbaseCodecException.apply).liftTo[F]
@@ -117,7 +117,7 @@ object CouchbaseCache {
             s"DELETE FROM `$bucketName` WHERE META().id LIKE $$pattern",
             QueryOptions
               .queryOptions()
-              .parameters(JsonObject.create().put("pattern", s"$namespace:%"))
+              .parameters(JsonObject.create().put("pattern", s"${namespace.value}:%"))
               .scanConsistency(QueryScanConsistency.REQUEST_PLUS),
           ),
         ).void

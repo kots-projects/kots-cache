@@ -31,7 +31,7 @@ final class CouchbaseTtlSuite extends CatsEffectSuite {
       bucketName = "cache",
       keyCodec = Codec.string,
       valueCodec = Codec.int,
-      namespace = ns,
+      namespace = Namespace.parse(ns).toOption.get,
       timeToLive = Some(ttl),
     )
 

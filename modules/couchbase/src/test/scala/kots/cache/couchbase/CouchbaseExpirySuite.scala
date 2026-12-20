@@ -31,7 +31,7 @@ final class CouchbaseExpirySuite extends ExpiryContract {
         bucketName = "cache",
         keyCodec = Codec.string,
         valueCodec = Codec.int,
-        namespace = s"expiry-${java.util.UUID.randomUUID()}",
+        namespace = Namespace.parse(s"expiry-${java.util.UUID.randomUUID()}").toOption.get,
         timeToLive = Some(timeToLive),
       )
     }

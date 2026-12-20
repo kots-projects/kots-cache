@@ -26,16 +26,31 @@ final class CouchbaseCacheSuite extends CacheContract {
     super.afterAll()
   }
 
+  private def cacheIn(name: String): Cache[IO, String, Int] =
+    CouchbaseCache.of[IO, String, Int](
+      cluster,
+      collection,
+      bucketName = "cache",
+      keyCodec = Codec.string,
+      valueCodec = Codec.int,
+      namespace = Namespace.parse(name).toOption.get,
+      timeToLive = None,
+    )
+
+  test("a clear of one namespace leaves another that shares its prefix") {
+    val run = java.util.UUID.randomUUID().toString
+    val app = cacheIn(s"app-$run")
+    val apps = cacheIn(s"app-${run}s")
+    for {
+      _ <- app.put("k", 1)
+      _ <- apps.put("k", 2)
+      _ <- app.clear
+      cleared <- app.get("k")
+      kept <- apps.get("k")
+      _ <- apps.clear
+    } yield assertEquals((cleared, kept), (None, Some(2)))
+  }
+
   def cache: IO[Cache[IO, String, Int]] =
-    IO {
-      CouchbaseCache.of[IO, String, Int](
-        cluster,
-        collection,
-        bucketName = "cache",
-        keyCodec = Codec.string,
-        valueCodec = Codec.int,
-        namespace = s"contract-${java.util.UUID.randomUUID()}",
-        timeToLive = None,
-      )
-    }
+    IO(cacheIn(s"contract-${java.util.UUID.randomUUID()}"))
 }
